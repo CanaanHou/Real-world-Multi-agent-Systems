@@ -1,0 +1,4 @@
+trial,task,robot,target_fruit,target_room,outcome,stop_confirmed,duration_s,samples,reason
+20261214T145730_439792Z,mission,tb_37,strawberry,room_1,COMPLETE,True,102.944,491,
+20261214T145954_747561Z,mission,tb_37,apple,room_2,COMPLETE,True,88.501,432,
+20261214T150135_605490Z,mission,tb_37,banana,room_3,COMPLETE,True,85.939,417,

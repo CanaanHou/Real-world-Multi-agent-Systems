@@ -1,0 +1,388 @@
+COMP0182  |  Assignment1 单机器人搜索  |  实操核对版
+2026-12-15  ·  配合 LAB/assignment1 使用。基于桌面《操作.txt》整理，原稿保留。
+
+现场速查
+  电脑进入项目 → TA 确认车端驱动 → 核对两份电脑配置 → 启动一个 Zenoh Router
+  → 话题和硬件 → 定位与 RViz → 确认七点 → Nav2 → 单房间检查
+  → 返回指定起点并复核 → 完整搜索 → 人工确认停车 → 导出记录 → 关闭。
+
+终端分工
+  H  电脑 Ubuntu 宿主机，提示符 canaan@…，用于 Docker、SSH、检查端口。
+  P  SSH 登录后的树莓派，提示符 ubuntu@raspberrypi。TA 已启动时按现场安排核对即可。
+  Z  电脑容器内的 Zenoh Router，启动后保持运行。
+  L  同一容器中的地图和定位。V  同一容器中的 RViz。
+  N  同一容器中的 Nav2。T  采点时的手动控制。N 和 T 不同时运行。
+  C  同一容器中的检查、读位姿、运行任务和导出结果。
+  每个长期运行的命令独占一个终端。只复制当前步骤缩进的命令，按检查结果继续。
+  111、域 78、apple 都是例子。现场由 TA 确认机器人、域、地图、起终点、活动区域和停止方法。
+  未获许可、定位不可靠或有其他控制源时不发运动任务。异常时按现场停机流程处理并通知 TA。
+
+
+01  H  进入已有容器
+────────────────────────────────────────
+每次新开 Z、L、V、N、T、C 终端，都先在电脑上执行这两行。
+
+    cd ~/桌面/Real-world-Multi-agent-Systems/LAB/assignment1
+    ./docker.sh
+
+脚本按需启动 Docker 服务、启动已有的 comp0182-assignment1 并打开 Bash。
+若提示容器不存在，先在 H 运行 sudo docker ps -a 核对名称。脚本没有创建或编译功能。
+在容器中确认当前目录为 /work/assignment1。
+
+    pwd
+    ls Makefile maps/my_arena.yaml maps/my_arena.pgm ros2_ws/install/setup.bash
+
+工作空间已构建就直接继续。首次编译、离线测试和 Docker 创建示例见附录。
+
+
+02  H → P  确认分配到的机器人
+────────────────────────────────────────
+H 连接实验室 Wi-Fi 后查看电脑 IP。SSH 地址填写 TA 分配的树莓派 IP。
+
+    hostname -I
+    ssh ubuntu@192.168.0.111
+
+首次登录先向 TA 核对主机指纹。看到 ubuntu@raspberrypi 后再执行下列命令。
+如果 TA 已启动驱动，无需重复启动，可向 TA 确认参数。允许登录时可在 P 查看。
+
+    hostname -I
+    cd ~/turtlebot3
+    grep -E '^(export )?(ROBOT_NAME|ROS_DOMAIN_ID|RMW_IMPLEMENTATION|USE_CAMERA|CMD_VEL_GUARD)=' .env
+    docker ps
+    ss -ltn 'sport = :7447'
+
+车端容器运行中且端口 LISTEN，跳到第 03 步。若车名或域不符，请 TA 调整。
+只有 TA 明确安排你启动且驱动尚未运行时，才在 P 的 ~/turtlebot3 执行下行并保留该终端。
+
+    make tb-humble
+
+车端启动自己的 Zenoh Router 和驱动。SSH 用于管理，后续 ROS 数据经 Zenoh TCP 传输。
+若要再次看状态可另开 SSH。目录消失、OpenCR 检查失败或启动异常时，交由 TA 恢复环境。
+
+
+03  两份电脑端 .env，分别决定网络目标和实验参数
+────────────────────────────────────────
+① VS Code 编辑 LAB/assignment1/.env，对应容器 /work/assignment1/.env。
+只启用一套配置，SIM 部分整段注释。以下为上次实机示例，按现场车名和域修改。
+
+    export ROBOT_NAME=tb_111
+    export ROS_DOMAIN_ID=78
+    export ROS_LOCALHOST_ONLY=0
+    export USE_SIM_TIME=false
+    export RMW_IMPLEMENTATION=rmw_zenoh_cpp
+    export MAP=maps/my_arena.yaml
+    export GUI=false
+
+② Z 在电脑容器内执行。这个目录属于课程 Zenoh 工具。
+
+    cd /opt/mas-zenoh-v1.0.0
+    nano .env
+
+单车示例，配置文件只填以下两行，不加 export。Ctrl+O、Enter 保存，Ctrl+X 退出。
+
+    ZENOH_TARGETS=192.168.0.111
+    ZENOH_PORT=7447
+
+    cat .env
+
+ZENOH_PORT 是目标机器人 Router 的端口。电脑端默认 Session 连接 localhost:7447。
+若未来连接两台获分配的车，目标 IP 用逗号分隔。双车规划另需 Lab 8 的配置和程序。
+切换机器人时先结束原任务和相关节点，更新两处配置，重启 Router 及相关节点，重新定位。
+不需要因为换车重新编译。不要把单车 Assignment1 当成双车控制器。
+
+
+04  H、Z  启动电脑 Zenoh
+────────────────────────────────────────
+H 先查端口。Host 网络下多个容器共享本机监听端口。
+
+    sudo ss -ltnp 'sport = :7447'
+
+只有表头表示未发现监听。已有监听时先查来源，确认同组、同目标后才能复用。
+本地离线测试启动的 Router 可能没有车端目标，先在原窗口 Ctrl+C 停掉它再启动实机路由。
+不要重复开启，也不要按旧 PID 结束进程。
+
+Z 在容器内启动。课程工具会读取当前目录 .env 并拼接机器人地址。
+
+    cd /opt/mas-zenoh-v1.0.0
+    unset ZENOH_CONFIG_OVERRIDE ZENOH_SESSION_CONFIG_URI
+    make run DISTRO=humble
+
+核对打印的 tcp/192.168.0.111:7447 与分配地址一致，看到 Started Zenoh router 后保持运行。
+这仅说明本地程序启动。H 再检查到车端的连接，按现场地址替换 IP。
+
+    ss -nt 'dst 192.168.0.111 and dport = :7447'
+
+预期 ESTAB。若没有，先确认车端驱动、Wi-Fi、IP 和两端路由。仅有 LISTEN 无法证明已连车。
+
+
+05  C  配置当前终端并检查通信
+────────────────────────────────────────
+新开 C，按第 01 步进入容器。手动执行 ros2 前，在每个新容器终端加载一次。
+务必回到项目目录，不能从 Zenoh 工具目录 source .env。
+
+    cd /work/assignment1
+    unset ENV_FILE ZENOH_SESSION_CONFIG_URI ZENOH_CONFIG_OVERRIDE TARGET_FRUIT
+    source /opt/ros/humble/setup.bash
+    source ros2_ws/install/setup.bash
+    source .env
+    echo "$ROBOT_NAME $ROS_DOMAIN_ID $RMW_IMPLEMENTATION $USE_SIM_TIME $MAP"
+    make help
+
+上次实机例应显示 tb_111 78 rmw_zenoh_cpp false maps/my_arena.yaml，标题为 Lab 7。
+Makefile 会读取项目 .env。直接执行 ros2 使用当前 Shell 的变量。改配置后重新加载，
+已在运行的节点仍保留旧参数。后续 L、V、T、N 也从项目目录运行，建议同样加载。
+
+    ros2 topic list -t --no-daemon --spin-time 5
+    make check-hardware
+    make inspect
+    make status
+
+依次确认以下四项。
+  1. 看到目标车的 scan、odom、camera/video_encoded 和 cmd_vel。只看到 rosout 时核对域和 RMW。
+  2. Ready 表示收到 scan 和 odom、基础 TF 可用、存在 Twist 订阅者。相机另查。
+  3. 定位前 /map 发布者为 0 可以正常。若已经有地图、视觉或速度发布者，查清来源再继续。
+  4. status 读取本地地图和七点记录。7/7 说明已保存，现场仍要核实位姿。
+
+
+06  L、V、C  定位与相机
+────────────────────────────────────────
+L 启动地图服务器和 AMCL，保持运行。
+
+    make localise
+
+V 启动一个 RViz，保持运行。
+
+    make rviz
+
+把机器人放在指定起点。确认 AMCL 已 active，RViz Fixed Frame 选 map。
+点击 2D Pose Estimate，在地图中对应的真实位置按住鼠标，沿实际车头朝向拖动后松开。
+等待激光点与墙体对齐，检查位置和方向都合理。Global Status OK 无法单独证明定位准确。
+在 CameraStream 选择本车的 /tb_111/camera/video_encoded，确认 Enable ArUco 已开启。
+只保留一个识别结果发布者。相机画面卡顿可以降低 RViz Frame Rate，随后检查帧是否仍在更新。
+
+C 检查定位、实机地图和相机。
+
+    ros2 lifecycle get "/$ROBOT_NAME/amcl"
+    make inspect
+    make check
+    make pose
+
+make pose 连续输出。看数次稳定读数，Ctrl+C 只结束这个查看命令。
+Translation 的前两个数是 x、y，单位 m。RPY (radian) 最后一个数是 yaw，单位 rad。
+make check 通过只证明取得连续更新的图像时间戳。在标记可见时进一步查看识别结果。
+
+    ros2 topic echo "/$ROBOT_NAME/vision/observations" std_msgs/msg/String --full-length --qos-reliability best_effort
+
+观察 LIVE、ids、labels 和递增时间戳，Ctrl+C 退出。NO_MARKER 表示当前图像未识别到牌。
+若持续无数据，检查是否选错车、相机话题、ArUco 开关或是否有多个 RViz 发布者。
+
+
+07  已采点则复核，需要时再采
+────────────────────────────────────────
+当前 config/real_mission.yaml 已有 7 个点。地图、场地、指定起点和点位都一致时可跳过重录。
+本项目自测地图的坐标不能套用 Lab 9 参考地图坐标。换地图须另存旧图与位姿并重新采点。
+检查 marker_id_to_fruit 与现场说明一致。房间摆放可能改变，不要固定水果所在房间。
+
+仅在需要采点且 TA 许可时，在 Nav2 停止、定位和 RViz 保持运行的情况下使用 T。
+
+    make teleop
+
+C 在每个位置停车稳定后执行 make pose 查看，然后执行对应的单条记录命令。
+不要连续粘贴所有点。start 是指定起点，view 是看清标记的位置，goal 是房内停车位置。
+
+    make record-pose POINT=start
+    make record-pose POINT=view1
+    make record-pose POINT=goal1
+    make record-pose POINT=view2
+    make record-pose POINT=goal2
+    make record-pose POINT=view3
+    make record-pose POINT=goal3
+
+已有坐标受保护。确认确需重测某一点后先备份，再单独覆盖，例如重测批准的起点。
+
+    cp -n config/real_mission.yaml "config/real_mission.$(date +%Y%m%d_%H%M%S).bak"
+    make record-pose POINT=start REPLACE=true
+    make status
+
+记录每个房间的 ID、标签、清晰度及一份图像或有效读数。同房 view 与 goal 在本项目中
+必须至少相隔 0.30 m。七点齐全后按现场安排返回指定起点，停车并退出 T。
+若移动过车身，重新给出真实初始位姿并核对激光。不要为消除起点报错而随意覆盖 start。
+
+
+08  N、C  Nav2 和单房间检查
+────────────────────────────────────────
+C 再用 make pose 对照 config/real_mission.yaml 的 start_pose，Ctrl+C 结束查看。
+当前任务程序限值为位置误差 0.25 m、方向误差 0.35 rad，现场仍需核对实际对齐。
+保持 L、V、Z 运行。确认实车已停在指定起点，定位准确，teleop 已退出。
+N 执行 make nav 或 make na。实机模式下，硬件及节点检查通过后会自动执行
+make record-pose POINT=start REPLACE=true，覆盖 start_pose，保留六个房间坐标。
+记录失败时不会启动 Nav2。仿真不会写入实机起点。
+若在中途位置仅需重启导航，使用 make nav UPDATE_START=false 保留原起点。
+
+    make nav
+
+看到 Managed nodes are active 后，在 C 分别执行。
+
+    ros2 lifecycle get /controller_server
+    ros2 lifecycle get /bt_navigator
+    ros2 action list | grep navigate_to_pose
+    make before-mission
+    make check
+
+前两项应为 active，且有 /navigate_to_pose。before-mission 是诊断，可单独检查。
+若提示 found 1 expected 0，先查是否已有导航。found 0 expected 1 可能尚未启动或已经关闭。
+不要重复启动，也不要绕过检查。检查重复进程可用 ros2 node list --no-daemon --spin-time 5。
+
+按 Lab 9 M3 要求，在 TA 确认 A1 和 B1 对应 start 和 view1 且获准移动后，在 C 执行。
+
+    make first-room
+
+机器人会移动。预期到达第一个观察点，读到标记后停止，显示 No parking requested。
+不会自动回起点。确保车停稳，结束 N，再按现场允许的方法返回指定起点。
+若用 T，先确认 N 已停止，返回后退出 T。重新核对 AMCL 和 make pose，再重新启动 N 并等 active。
+本轮只验证一个房间。完整任务和每次复跑都必须重新满足起点检查。
+
+
+09  C  正式搜索与停车
+────────────────────────────────────────
+按 TA 分配的水果二选一。先验证参数，再在已获准启动且起点、导航、相机都正确时运行任务。
+当前实机 YAML 的 target_fruit 为 null，直接 make mission 会因没有目标而停止。
+
+方式 A  例如目标确实为 apple 时，两条命令都显式指定同一目标。
+
+    make verify-mission TARGET_FRUIT=apple
+    make mission TARGET_FRUIT=apple
+
+方式 B  在 config/real_mission.yaml 中填入本轮 target_fruit，例如 target_fruit: apple。
+清除终端旧目标，再使用课程原始命令。
+
+    unset TARGET_FRUIT
+    make verify-mission
+    make mission
+
+一次性 TARGET_FRUIT 仅对本次 make 生效。verify-mission 只校验配置，不检测实时起点。
+程序按 view1 → view2 → view3 访问。每次验证到达和静止后取至少三帧新鲜一致的结果，
+读完三块不同的牌并唯一匹配目标后，再去对应 goal。即使第一个房间命中也应继续读完。
+核对最终停止、实际房间和目标是否一致。异常时按现场停止流程处理，保留失败原因。
+
+
+10  C  保存证据和复跑
+────────────────────────────────────────
+任务终端出现 Trial: logs/REAL/… 后，记录该目录名。视频和每个位置的画面另行录制。
+任务结束后、切换 SIM 前，在项目目录执行下列命令。
+
+    make report
+    cat logs/REAL/summary.json
+    ls -lt logs/REAL
+
+每轮目录有 report.json、trajectory.csv。make report 汇总到 logs/REAL/trials.csv、
+stops.csv、summary.json，并在有轨迹且地图指纹一致时生成该轮 trajectory.svg。
+若检查阶段已失败且尚未打印 Trial，可能没有记录目录，另存终端报错。
+first-room 单独计为 short_checks。只有完整 mission 才进入成功率分母，保留失败和未完成记录。
+成功率还需用视频人工核对最终房间。历次仿真快照位于 results/SIM，实机不要去那里找。
+
+每轮建议填写
+  试次 ID ____  车号 ____  目标 ____  起点实测 (x,y,yaw) ____  视频文件 ____
+  房间 1 的 ID/标签/读数文件 ____  房间 2 ____  房间 3 ____
+  选择房间 ____  实际停车房间 ____  已停稳 ____  耗时 ____ s  成败与原因 ____
+  与仿真的差异 ____  下次调整 ____
+
+报告需要多轮实机搜索的轨迹、读牌、正确房间、耗时和成功率。记录布局、目标变化和个人贡献。
+按课程要求保留视频并在报告引用文件名。失败后先和 TA 核实原因，再按第 08 步复位。
+
+
+11  结束实验
+────────────────────────────────────────
+先停止任务或手动控制并现场确认停车，保存证据。再依次在 N、V、L、Z 用 Ctrl+C 退出。
+TA 管理的车端服务按现场安排处理。确认无需保留进程后，使用 exit 退出各容器终端。
+H 在宿主机执行以下命令。docker stop 会结束该容器内的全部进程，不能代替现场停车操作。
+
+    sudo docker stop comp0182-assignment1
+    sudo docker ps -a
+    sudo ss -ltnp 'sport = :7447'
+
+若仍有 7447 监听，检查其他共用 host 网络的容器。下次运行 ./docker.sh 即可重新进入。
+
+
+附录 A  本机编译与离线检查
+────────────────────────────────────────
+首次构建在 /work/assignment1 执行 make build。已有工作空间时不必每次构建。
+make build 导入 video.repos、准备依赖并运行 colcon build，生成 ros2_ws/install/setup.bash。
+若报 encoded_ros_video 已存在且非空，先核实课程源码和系统依赖。二者齐全时用 make build-local。
+该命令只用已有依赖重新编译。不要删除整个工作空间。./docker.sh 只负责启动和进入。
+
+编译完成后可离线执行，分别检查检测器、自动任务逻辑和当前实机目标配置。
+
+    cd /work/assignment1
+    source /opt/ros/humble/setup.bash
+    source ros2_ws/install/setup.bash
+    source .env
+    bash scripts/python.sh tests/check_aruco.py
+    python3 tests/check_task2.py
+    make verify-mission TARGET_FRUIT=apple
+
+在家模拟前关闭实机相关节点，项目 .env 只启用 SIM 段，重开容器终端并重新加载。
+SIM 使用 tb_37、域 37、USE_SIM_TIME=true、ROS_LOCALHOST_ONLY=1、
+RMW_IMPLEMENTATION=rmw_fastrtps_cpp、MAP=maps/arena.yaml。手动流程按 Lab 7 从 make sim 开始。
+额外的 make sim-test 在脚本内另用域 103 和 tb_37。make report 在 SIM 模式写 logs/SIM。
+切回实机后重新核对第 03 步。旧文档中的 ./real、专车 Session 和 make check-offline 已退役。
+
+
+附录 B  Docker 速查与未来 Assignment2 示例
+────────────────────────────────────────
+仅在 H 执行。inspect 输出是当时的配置快照，编辑该快照不会改变容器。
+
+    systemctl is-active docker
+    sudo docker images
+    sudo docker ps -a
+    sudo docker inspect comp0182-assignment1 | code -
+    sudo docker inspect -f '{{.HostConfig.NetworkMode}}' comp0182-assignment1
+
+已有 Assignment1 的手动入口与 ./docker.sh 等效操作（Docker 服务运行时，已启动可跳过 start）。
+
+    sudo docker start comp0182-assignment1
+    sudo docker exec -it -w /work/assignment1 comp0182-assignment1 bash
+
+以下只供未来首次创建 Assignment2 参考。现有 Assignment1 不需要执行。
+先准备独立的 LAB/assignment2 项目目录、有效的 X11 凭据与本机镜像。确认容器名未占用。
+先进入 LAB 父目录，否则 $PWD/assignment2 会指错位置。镜像标签为本机示例，换电脑要重新确认。
+
+    cd ~/桌面/Real-world-Multi-agent-Systems/LAB
+    ls assignment2/Makefile "$HOME/.local/share/comp0182/Xauthority"
+    sudo docker image inspect comp0182-task1-local:zenoh-20261214-122441 --format '{{.Id}}'
+
+上面检查都成功后，才按需创建。独立卷保存新的编译产物，仍需按该项目手册构建。
+
+    sudo docker run -d \
+      --name comp0182-assignment2 \
+      --network host --ipc private \
+      -e "DISPLAY=$DISPLAY" -e XAUTHORITY=/tmp/comp0182.xauth \
+      --mount "type=bind,src=$PWD/assignment2,dst=/work/assignment2" \
+      --mount type=volume,src=comp0182-assignment2-ws,dst=/work/assignment2/ros2_ws \
+      --mount type=bind,src=/tmp/.X11-unix,dst=/tmp/.X11-unix,readonly \
+      --mount "type=bind,src=$HOME/.local/share/comp0182/Xauthority,dst=/tmp/comp0182.xauth,readonly" \
+      -w /work/assignment2 comp0182-task1-local:zenoh-20261214-122441 sleep infinity
+
+同时使用两个 host 网络容器时，先确认谁负责本机 7447。避免启动重复的 Router。
+
+
+附录 C  本次离线核对记录（2026-12-15，供复盘，现场以当前文件为准）
+────────────────────────────────────────
+• 原稿第 7–13 行的 SSH 在电脑 H 新开窗口。车端 .env 先核对，车端配置交由 TA 安排。
+• 第 23 行的 topic list 放到 Z 启动后。第 39–42 行在 C 项目目录运行，不能接着在 Z 输入。
+• 第 68 行的 // 会被 Bash 当作参数，命令后写说明请用空格加 #。建议只复制单条命令。
+• 第 75–86 行的 pose、status、采点、first-room 要安排在完整任务前。每次换车或搬动后复核定位。
+• 第 108 行的 Assignment2 创建示例需要先进入 LAB。现有 task2 与未来 assignment2 是不同目录。
+
+当前地图 SHA-256 与采点记录一致，7 个中心点都位于静态地图空闲格。现场还要验证车身通行空间、
+相机视角及真实停车位置。按房间顺序，view 到 goal 的直线距离为 0.4654、0.3015、0.4005 m。
+房间 2 只比程序下限多约 1.5 mm，保存坐标时保留精度。下限衡量两点间距，不能代表墙边净空。
+上次单房间成功记录的计划起点为 [-0.611934, 0.132915, 1.109520]。
+当前文件起点为 [-0.671163, 0.124983, 1.051300]。确认它对应本次指定的起点，不要直接抄旧值。
+
+现存实机记录均为 first-room。20261214T174232_893072Z 起点方向差约 25.3°，未通过起点检查。
+20261214T174509_979474Z 读到 7 / banana，耗时 34.811 s，位置误差 0.093 m，方向误差 0.125 rad。
+完整实机 mission 样本为 0，成功率暂不可计算。现有仿真完整任务 3/3，平均 92.461 s。
+logs/ 被 .gitignore 排除。回家前把完整 logs/REAL、对应地图与配置快照、外部视频另行备份。
+旧 README.md、INSTRUCTION.md 和 TASK1_STEP_BY_STEP.md 仍有旧入口，现场连接以本核对版为准。
+核对依据为本机课程 Lab 7 REAL Task 1/2、Lab 9 M3、REPORT_GUIDE.md 与独立版 Assignment1。

@@ -1,0 +1,227 @@
+{
+  "mode": "SIM",
+  "robot": "tb_37",
+  "task": "mission",
+  "target_fruit": "strawberry",
+  "map": "maps/arena.yaml",
+  "outcome": "COMPLETE",
+  "events": [
+    {
+      "event": "START",
+      "elapsed_s": 2.49,
+      "planned": [
+        -1.105,
+        0.196,
+        2.317
+      ],
+      "measured": [
+        -1.1053642391701326,
+        0.19616167232579265,
+        2.31689735273915
+      ]
+    },
+    {
+      "event": "VIEW",
+      "elapsed_s": 2.491,
+      "room": "room_1"
+    },
+    {
+      "event": "GOAL",
+      "elapsed_s": 2.493,
+      "pose": [
+        -2.384,
+        -0.301,
+        2.301
+      ]
+    },
+    {
+      "event": "NAV2_RESULT",
+      "elapsed_s": 21.172,
+      "status": 4
+    },
+    {
+      "event": "ARRIVED",
+      "elapsed_s": 22.469,
+      "pose": [
+        -2.3034297479767405,
+        -0.2683274241533778,
+        2.2463758099759534
+      ],
+      "distance_m": 0.08694287045839248,
+      "heading_error_rad": 0.054624190024046726
+    },
+    {
+      "event": "MARKER_CONFIRMED",
+      "elapsed_s": 22.92,
+      "room": "room_1",
+      "marker_id": 42,
+      "fruit": "strawberry",
+      "after_ns": 32700000000,
+      "frame_stamps_ns": [
+        32787000000,
+        32920000000,
+        33187000000
+      ]
+    },
+    {
+      "event": "VIEW",
+      "elapsed_s": 22.925,
+      "room": "room_2"
+    },
+    {
+      "event": "GOAL",
+      "elapsed_s": 22.926,
+      "pose": [
+        -1.414,
+        0.465,
+        2.393
+      ]
+    },
+    {
+      "event": "NAV2_RESULT",
+      "elapsed_s": 42.49,
+      "status": 4
+    },
+    {
+      "event": "ARRIVED",
+      "elapsed_s": 43.843,
+      "pose": [
+        -1.497382831469313,
+        0.394591721972268,
+        2.4617603457123436
+      ],
+      "distance_m": 0.1091330481507333,
+      "heading_error_rad": 0.0687603457123438
+    },
+    {
+      "event": "MARKER_CONFIRMED",
+      "elapsed_s": 44.095,
+      "room": "room_2",
+      "marker_id": 23,
+      "fruit": "apple",
+      "after_ns": 54000000000,
+      "frame_stamps_ns": [
+        54053000000,
+        54186000000,
+        54253000000
+      ]
+    },
+    {
+      "event": "VIEW",
+      "elapsed_s": 44.1,
+      "room": "room_3"
+    },
+    {
+      "event": "GOAL",
+      "elapsed_s": 44.102,
+      "pose": [
+        -0.543,
+        1.422,
+        2.3
+      ]
+    },
+    {
+      "event": "NAV2_RESULT",
+      "elapsed_s": 64.555,
+      "status": 4
+    },
+    {
+      "event": "ARRIVED",
+      "elapsed_s": 65.833,
+      "pose": [
+        -0.578517051296274,
+        1.3642754977323253,
+        2.3495284084663117
+      ],
+      "distance_m": 0.06777594776049192,
+      "heading_error_rad": 0.0495284084663119
+    },
+    {
+      "event": "MARKER_CONFIRMED",
+      "elapsed_s": 66.019,
+      "room": "room_3",
+      "marker_id": 7,
+      "fruit": "banana",
+      "after_ns": 75900000000,
+      "frame_stamps_ns": [
+        75921000000,
+        75986000000,
+        76054000000
+      ]
+    },
+    {
+      "event": "TARGET_SELECTED",
+      "elapsed_s": 66.025,
+      "room": "room_1",
+      "goal": [
+        -3.377,
+        0.625,
+        2.384
+      ]
+    },
+    {
+      "event": "GOAL",
+      "elapsed_s": 66.028,
+      "pose": [
+        -3.377,
+        0.625,
+        2.384
+      ]
+    },
+    {
+      "event": "NAV2_RESULT",
+      "elapsed_s": 102.302,
+      "status": 4
+    },
+    {
+      "event": "ARRIVED",
+      "elapsed_s": 102.94,
+      "pose": [
+        -3.3033896635935793,
+        0.569179221245507,
+        2.502218180469623
+      ],
+      "distance_m": 0.09238203811685713,
+      "heading_error_rad": 0.11821818046962296
+    }
+  ],
+  "readings": {
+    "room_1": {
+      "room": "room_1",
+      "marker_id": 42,
+      "fruit": "strawberry",
+      "after_ns": 32700000000,
+      "frame_stamps_ns": [
+        32787000000,
+        32920000000,
+        33187000000
+      ]
+    },
+    "room_2": {
+      "room": "room_2",
+      "marker_id": 23,
+      "fruit": "apple",
+      "after_ns": 54000000000,
+      "frame_stamps_ns": [
+        54053000000,
+        54186000000,
+        54253000000
+      ]
+    },
+    "room_3": {
+      "room": "room_3",
+      "marker_id": 7,
+      "fruit": "banana",
+      "after_ns": 75900000000,
+      "frame_stamps_ns": [
+        75921000000,
+        75986000000,
+        76054000000
+      ]
+    }
+  },
+  "samples": 491,
+  "duration_s": 102.944,
+  "target_room": "room_1",
+  "stop_confirmed": true
+}

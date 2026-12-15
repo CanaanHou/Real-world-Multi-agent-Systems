@@ -1,0 +1,9 @@
+{
+  "attempts": 3,
+  "successful": 3,
+  "failed": 0,
+  "incomplete": 0,
+  "short_checks": 0,
+  "success_rate": 1.0,
+  "mean_success_wall_s": 92.461
+}
